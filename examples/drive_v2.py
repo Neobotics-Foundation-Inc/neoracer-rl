@@ -28,9 +28,10 @@ from typing import Any, assert_never, get_args
 import mujoco
 import numpy as np
 from neoracer_mujoco import collision, sim
-from neoracer_mujoco.racecar import racecar_neo_v2_params
+from neoracer_mujoco.racecar import params
 from neoracer_mujoco.racecar_core_adapter import MujocoRacecar
 from neoracer_mujoco.track_generation import shortest_loop_distance
+from neoracer_spec.racecar_neo_v2 import RACECAR_NEO_V2
 
 from examples.racecar_neo_v2 import policy
 from examples.train_v2 import CONFIG
@@ -97,8 +98,8 @@ def drive(
     rc = MujocoRacecar(
         scene,
         data,
+        params(RACECAR_NEO_V2),
         max_steps=round(seconds / model.opt.timestep),
-        car=racecar_neo_v2_params(),
     )
     with program_imports(rc):
         program: dict[str, Any] = runpy.run_path(str(PROGRAM), run_name="driver")

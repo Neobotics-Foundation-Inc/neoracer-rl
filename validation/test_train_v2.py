@@ -10,7 +10,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from neoracer_mujoco.racecar import racecar_neo_v2_params
+from neoracer_mujoco import racecar
+from neoracer_spec.racecar_neo_v2 import RACECAR_NEO_V2
 
 from examples.racecar_neo_v2 import policy
 from examples.train_ppo import (
@@ -64,7 +65,7 @@ def test_the_v2s_beams_show_a_new_scan_once_a_turn_of_the_head():
         scans += (changed.sum(axis=1) >= len(policy.BEAM_DEGREES) - 1) & ~out.done
         ranges = now
     env.close()
-    scan_rate = racecar_neo_v2_params().lidar.scan_rate  # turns/s
+    scan_rate = racecar.params(RACECAR_NEO_V2).lidar.scan_rate  # turns/s
     np.testing.assert_allclose(scans, seconds * scan_rate, atol=2)
 
 

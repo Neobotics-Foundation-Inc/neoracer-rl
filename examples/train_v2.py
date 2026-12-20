@@ -30,8 +30,9 @@ from dataclasses import dataclass, replace
 import numpy as np
 import numpy.typing as npt
 from neoracer_mujoco import assets
-from neoracer_mujoco.physics import PhysicsRanges, Range
+from neoracer_mujoco.physics import Physics, PhysicsRanges
 from neoracer_mujoco.racecar import racecar_neo_v2_params
+from neoracer_spec.distribution import Uniform
 
 from examples.racecar_neo_v2 import policy
 from examples.train_ppo import (
@@ -58,12 +59,12 @@ CONFIG = NeoRacerEnvConfig(
 """The env on the V2, whose model holds its own speed: action[0] times
 max_speed is its throttle."""
 
-PHYSICS = PhysicsRanges(
-    wheel_friction=Range(0.6, 1.2),
-    chassis_mass=Range(0.8, 1.3),
-    motor_torque=Range(0.7, 1.4),
-    steer_stiffness=Range(0.7, 1.4),
-    lidar_rate=Range(0.95, 1.05),
+PHYSICS: PhysicsRanges = Physics(
+    wheel_friction=Uniform(0.6, 1.2),
+    chassis_mass=Uniform(0.8, 1.3),
+    motor_torque=Uniform(0.7, 1.4),
+    steer_stiffness=Uniform(0.7, 1.4),
+    lidar_rate=Uniform(0.95, 1.05),
 )
 """The physics ranges of training: wide enough for the policy to drive a car
 that differs from the model, not measured on the real car."""
@@ -83,7 +84,7 @@ class SensingParams:
     """The standard deviation of a range (m)."""
     dropout: float = 0.02
     """The chance that a beam reads no return."""
-    speed_scale: Range = Range(0.95, 1.2)
+    speed_scale: Uniform = Uniform(0.95, 1.2)
     """The encoder's speed over the wheels'."""
     late: float = 0.5
     """The share of episodes whose actions arrive a step late."""

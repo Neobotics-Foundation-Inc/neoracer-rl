@@ -10,8 +10,8 @@ extend-exclude = ["users"]
 extend-immutable-calls = [
   "neoracer_mujoco.control.track_centering.TrackCenteringConfig",
   "neoracer_mujoco.control.wall_following.WallFollowingConfig",
-  "neoracer_mujoco.physics.PhysicsRanges",
-  "neoracer_mujoco.physics.Range",
+  "neoracer_spec.distribution.Fixed",
+  "neoracer_spec.distribution.Uniform",
   "neoracer_mujoco.sim.SpawnRange",
   "neoracer_rl.envs.neoracer_env.NeoRacerEnvConfig",
   "neoracer_rl.envs.neoracer_env.Start",

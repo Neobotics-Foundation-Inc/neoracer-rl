@@ -49,7 +49,8 @@ import jax.numpy as jnp
 import numpy as np
 import numpy.typing as npt
 import optax
-from neoracer_mujoco.physics import PhysicsRanges, Range
+from neoracer_mujoco.physics import NOMINAL_RANGES
+from neoracer_spec.distribution import Uniform
 
 from neoracer_rl.envs import (
     GeneratedTracks,
@@ -73,11 +74,12 @@ ACTION_DIM = 2
 """(speed, steer), as neoracer_env.py gives them: the action of NeoRacerEnv,
 and of a learner of a race."""
 
-RANDOM_PHYSICS = PhysicsRanges(
-    wheel_friction=Range(0.3, 1.2),
-    chassis_mass=Range(0.7, 1.5),
-    motor_torque=Range(0.5, 1.5),
-    steer_stiffness=Range(0.5, 2.0),
+RANDOM_PHYSICS = replace(
+    NOMINAL_RANGES,
+    wheel_friction=Uniform(0.3, 1.2),
+    chassis_mass=Uniform(0.7, 1.5),
+    motor_torque=Uniform(0.5, 1.5),
+    steer_stiffness=Uniform(0.5, 2.0),
 )
 """The physics ranges of --random-physics: an example to start from, wide
 enough to see an effect, not measured on the real car."""
@@ -962,7 +964,7 @@ def main() -> None:
     tracks = parse_track_arguments(args)
     config = NeoRacerEnvConfig(
         tracks=tracks,
-        physics=RANDOM_PHYSICS if args.random_physics else PhysicsRanges(),
+        physics=RANDOM_PHYSICS if args.random_physics else NOMINAL_RANGES,
     )
     rng = np.random.default_rng(args.seed)  # actions of the random baseline
 

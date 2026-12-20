@@ -20,7 +20,7 @@ from cases import case
 from gymnasium import spaces
 from gymnasium.utils.env_checker import check_env
 from neoracer_mujoco import assets, contract, export, sim
-from neoracer_mujoco.physics import PhysicsRanges, Range
+from neoracer_mujoco.physics import NOMINAL_RANGES
 from neoracer_mujoco.racecar import neoracer_params
 from neoracer_mujoco.sim import SpawnRange
 from neoracer_mujoco.track_generation import (
@@ -30,6 +30,7 @@ from neoracer_mujoco.track_generation import (
     shortest_loop_distance,
 )
 from neoracer_mujoco.track_generation.mjcf import to_start_frame
+from neoracer_spec.distribution import Uniform
 from neoracer_spec.neoracer import NEORACER
 
 from neoracer_rl.envs import (
@@ -353,7 +354,7 @@ def test_reset_draws_the_physics_of_the_episode():
     """Each reset draws a Physics from config.physics and steps with it: the
     wheel friction of the model is the XML's times the drawn factor, the
     same seed draws the same physics, and the nominal model stays as it was."""
-    ranges = PhysicsRanges(wheel_friction=Range(0.3, 0.9))
+    ranges = replace(NOMINAL_RANGES, wheel_friction=Uniform(0.3, 0.9))
     env = NeoRacerEnv(NeoRacerEnvConfig(physics=ranges))
     wheel = env.scene.car.wheels[0]
     nominal = float(env.scene.model.bind_scalar(wheel).friction[0])

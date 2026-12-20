@@ -27,13 +27,14 @@ import time
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from multiprocessing import Pool
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from neoracer_mujoco.physics import PhysicsRanges, Range
+from neoracer_mujoco.physics import NOMINAL_RANGES
+from neoracer_spec.distribution import Fixed
 
 from examples.train_ppo import (
     EvalPolicy,
@@ -190,9 +191,9 @@ def run_job(job: tuple[Path, Job]) -> tuple[str, dict[str, Any]]:
     """Evaluate one job's policy with its mean action, on env seeds from
     EVAL_SEED."""
     out, (name, tracks, factor, episodes) = job
-    physics = PhysicsRanges()
+    physics = NOMINAL_RANGES
     if factor is not None:
-        physics = PhysicsRanges(**{factor[0]: Range(factor[1], factor[1])})
+        physics = replace(physics, **{factor[0]: Fixed(factor[1])})
     config = NeoRacerEnvConfig(tracks=TRACKS[tracks], physics=physics)
     policy: EvalPolicy
     match name:

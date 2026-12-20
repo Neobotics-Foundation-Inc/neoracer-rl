@@ -8,15 +8,15 @@ validation/test_neoracer_batch.py has the laws of NeoRacerBatch, a race of
 one Learner.
 """
 
-import os
 from dataclasses import replace
 
 import numpy as np
 import pytest
 from cases import case
 from neoracer_mujoco import assets, batch, sensors
-from neoracer_mujoco.racecar import racecar_neo_v2_params
+from neoracer_mujoco.racecar import params
 from neoracer_mujoco.sim import SpawnRange
+from neoracer_spec.racecar_neo_v2 import RACECAR_NEO_V2
 
 from neoracer_rl.envs import GeneratedTracks, NeoRacerEnvConfig, Start, Step
 from neoracer_rl.envs.neoracer_batch import BatchState, Cpu, NeoRacerRace, Warp
@@ -243,8 +243,8 @@ def test_a_race_needs_a_learner_and_a_controller_needs_a_speed_loop():
     """A race of no Learner, and a controller on a car whose model holds its
     own speed, raise ValueError."""
     v2 = NeoRacerEnvConfig(
-        car_path=os.path.join(assets.ASSET_DIR, "racecar_neo_v2.xml"),
-        car=racecar_neo_v2_params(),
+        car_path=assets.V2_CAR,
+        car=params(RACECAR_NEO_V2),
     )
     with pytest.raises(ValueError, match="needs a Learner"):
         RaceConfig(cars=(Racer(TrackCentering()),))

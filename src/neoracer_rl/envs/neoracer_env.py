@@ -107,11 +107,12 @@ from neoracer_mujoco import (
     batch,
     contract,
     physics,
+    racecar,
     sim,
     speed_loop,
 )
-from neoracer_mujoco.physics import PhysicsRanges
-from neoracer_mujoco.racecar import CarParams, neoracer_params
+from neoracer_mujoco.physics import NOMINAL_RANGES, PhysicsRanges
+from neoracer_mujoco.racecar import CarParams
 from neoracer_mujoco.scene import Car, Scene
 from neoracer_mujoco.sim import SpawnRange
 from neoracer_mujoco.track_generation import (
@@ -125,6 +126,7 @@ from neoracer_mujoco.track_generation import (
     settings_for_difficulty,
     to_spec,
 )
+from neoracer_spec import neoracer
 
 from .task import (
     CarObservation,
@@ -151,7 +153,7 @@ WALL_BOXES = 192
 tracks needed, so that every track of a pool has the same sizes, as a batch
 with one track per row needs."""
 
-NEORACER = neoracer_params()
+NEORACER = racecar.params(neoracer.NEORACER)
 """The NeoRacer's settings beside its model, from its spec."""
 
 _ACTION_LOW = np.array([-1.0, -1.0], dtype=np.float32)
@@ -216,12 +218,11 @@ class NeoRacerEnvConfig:
     car: CarParams = NEORACER
     """The settings of the car of car_path beside its model, from its spec:
     the NeoRacer's. Its speed loop runs beside the model; a car whose model
-    holds its own speed has none, as the RACECAR Neo V2's does
-    (racecar_neo_v2_params)."""
+    holds its own speed has none, as the RACECAR Neo V2's does."""
     max_episode_steps: int = 1800
     """60 s at 30 Hz."""
     spawn: SpawnRange = SpawnRange()
-    physics: PhysicsRanges = PhysicsRanges()
+    physics: PhysicsRanges = NOMINAL_RANGES
     """The range of each factor of the car's physics, drawn at each reset."""
     progress_window_s: float = 4.0
     """How far back a Step's progress.recent looks."""
@@ -409,7 +410,7 @@ class NeoRacerEnv(gym.Env):
         self.data = mujoco.MjData(self.model)
         """The simulation's state. All tracks have the same sizes, so it fits
         every one."""
-        self.physics = physics.Physics()
+        self.physics = physics.NOMINAL
         self._car = self.scene.car
 
         self._substeps_per_action = substeps_per_action(config, self.model)

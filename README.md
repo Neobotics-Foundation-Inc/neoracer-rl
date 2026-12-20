@@ -85,12 +85,19 @@ The functions work on rows: a `Step` holds one row in `NeoRacerEnv` and one per 
 `NeoRacerEnvConfig` holds the whole task: the track, the spawn, the share of the max speed that a speed of 1 asks for, how much to randomize the physics, and the three functions above. To change the track or the physics, make a new config:
 
 ```python
-from neoracer_mujoco.physics import PhysicsRanges, Range
+from dataclasses import replace
+
+from neoracer_mujoco.physics import NOMINAL_RANGES
+from neoracer_spec.distribution import Uniform
 from neoracer_rl.envs import GeneratedTracks
 
 config = NeoRacerEnvConfig(
     tracks=GeneratedTracks(difficulty=2, count=16),
-    physics=PhysicsRanges(wheel_friction=Range(0.5, 1.2), chassis_mass=Range(0.7, 1.5)),
+    physics=replace(
+        NOMINAL_RANGES,
+        wheel_friction=Uniform(0.5, 1.2),
+        chassis_mass=Uniform(0.7, 1.5),
+    ),
 )
 env = NeoRacerEnv(config)
 ```

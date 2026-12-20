@@ -10,7 +10,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from cases import case
-from neoracer_mujoco.physics import Physics, PhysicsRanges, Range
+from neoracer_mujoco.physics import NOMINAL, NOMINAL_RANGES
+from neoracer_spec.distribution import Uniform
 
 from neoracer_rl.envs import GeneratedTracks, NeoRacerEnv, NeoRacerEnvConfig
 from neoracer_rl.envs.neoracer_batch import Cpu, NeoRacerBatch, StepResult, Warp
@@ -22,11 +23,12 @@ def _reason(out: StepResult, row: int) -> str | None:
     return out.ends[code - 1] if code else None
 
 
-RANDOM_PHYSICS = PhysicsRanges(
-    wheel_friction=Range(0.4, 1.2),
-    chassis_mass=Range(0.7, 1.5),
-    motor_torque=Range(0.6, 1.4),
-    steer_stiffness=Range(0.5, 1.5),
+RANDOM_PHYSICS = replace(
+    NOMINAL_RANGES,
+    wheel_friction=Uniform(0.4, 1.2),
+    chassis_mass=Uniform(0.7, 1.5),
+    motor_torque=Uniform(0.6, 1.4),
+    steer_stiffness=Uniform(0.5, 1.5),
 )
 
 
@@ -56,7 +58,7 @@ def _steps_like_neoracer_env(config: NeoRacerEnvConfig) -> None:
     envs[1].reset(seed=7)
     second = envs[1].reset()[0]
     np.testing.assert_array_equal(state.obs, np.stack([first, second]))
-    assert (envs[0].physics == Physics()) == (config.physics == PhysicsRanges())
+    assert (envs[0].physics == NOMINAL) == (config.physics == NOMINAL_RANGES)
     rng = np.random.default_rng(1)
     ended = False
     while not ended:

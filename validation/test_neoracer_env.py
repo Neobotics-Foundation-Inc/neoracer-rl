@@ -19,9 +19,9 @@ import pytest
 from cases import case
 from gymnasium import spaces
 from gymnasium.utils.env_checker import check_env
-from neoracer_mujoco import assets, contract, export, sim
-from neoracer_mujoco.physics import PhysicsRanges, Range
-from neoracer_mujoco.racecar import neoracer_params
+from neoracer_mujoco import assets, contract, sim
+from neoracer_mujoco.physics import NOMINAL_RANGES
+from neoracer_mujoco.racecar import params
 from neoracer_mujoco.sim import SpawnRange
 from neoracer_mujoco.track_generation import (
     Track,
@@ -30,6 +30,7 @@ from neoracer_mujoco.track_generation import (
     shortest_loop_distance,
 )
 from neoracer_mujoco.track_generation.mjcf import to_start_frame
+from neoracer_spec.distribution import Uniform
 from neoracer_spec.neoracer import NEORACER
 
 from neoracer_rl.envs import (
@@ -58,7 +59,7 @@ def env():
 def test_env_rejects_a_car_without_a_free_joint(tmp_path):
     """__init__ parses the car's free joint once. A car without one fails
     there with a clear error, not later in reset()."""
-    xml = re.sub(r"<freejoint\s*/>", "", export.car_xml(NEORACER)).replace(
+    xml = re.sub(r"<freejoint\s*/>", "", assets.car_xml(NEORACER)).replace(
         'file="meshes/', f'file="{os.path.join(assets.ASSET_DIR, "meshes")}/'
     )
     car = tmp_path / "no_freejoint.xml"
@@ -157,7 +158,7 @@ def test_without_a_speed_loop_full_speed_gives_max_speed_of_the_throttle():
     on the NeoRacer's motor, that share of its voltage limit, the battery's."""
     for scale in (0.1, 0.5, 1.0):
         with case(scale):
-            car = replace(neoracer_params(), speed_loop=None)
+            car = replace(params(NEORACER), speed_loop=None)
             config = NeoRacerEnvConfig(max_speed=scale, car=car)
             env = NeoRacerEnv(config)
             env.reset(seed=0)
@@ -353,7 +354,7 @@ def test_reset_draws_the_physics_of_the_episode():
     """Each reset draws a Physics from config.physics and steps with it: the
     wheel friction of the model is the XML's times the drawn factor, the
     same seed draws the same physics, and the nominal model stays as it was."""
-    ranges = PhysicsRanges(wheel_friction=Range(0.3, 0.9))
+    ranges = replace(NOMINAL_RANGES, wheel_friction=Uniform(0.3, 0.9))
     env = NeoRacerEnv(NeoRacerEnvConfig(physics=ranges))
     wheel = env.scene.car.wheels[0]
     nominal = float(env.scene.model.bind_scalar(wheel).friction[0])

@@ -29,7 +29,6 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 import numpy.typing as npt
-from neoracer_mujoco import assets, racecar
 from neoracer_mujoco.physics import Physics, PhysicsRanges
 from neoracer_spec.distribution import Uniform
 from neoracer_spec.racecar_neo_v2 import RACECAR_NEO_V2
@@ -52,10 +51,7 @@ from neoracer_rl.envs import NeoRacerEnvConfig, task
 from neoracer_rl.envs.neoracer_batch import Cpu, NeoRacerBatch
 from neoracer_rl.envs.race import RaceConfig, Racer
 
-CONFIG = NeoRacerEnvConfig(
-    car_path=assets.V2_CAR,
-    car=racecar.params(RACECAR_NEO_V2),
-)
+CONFIG = NeoRacerEnvConfig(car=RACECAR_NEO_V2)
 """The env on the V2, whose model holds its own speed: action[0] times
 max_speed is its throttle."""
 

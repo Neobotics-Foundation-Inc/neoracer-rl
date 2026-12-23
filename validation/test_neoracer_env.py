@@ -8,9 +8,7 @@ validation/test_task.py states the laws of the task's functions over many
 inputs, and the env tests here check that step() uses them.
 """
 
-import os
 import pickle
-import re
 from dataclasses import replace
 
 import mujoco
@@ -19,9 +17,8 @@ import pytest
 from cases import case
 from gymnasium import spaces
 from gymnasium.utils.env_checker import check_env
-from neoracer_mujoco import assets, contract, sim
+from neoracer_mujoco import assets, contract, racecar, sim
 from neoracer_mujoco.physics import NOMINAL, NOMINAL_RANGES
-from neoracer_mujoco.racecar import params
 from neoracer_mujoco.sim import SpawnRange
 from neoracer_mujoco.track_generation import (
     Track,
@@ -63,18 +60,6 @@ def env():
 
 
 # --- construction / spaces --------------------------------------------------
-
-
-def test_env_rejects_a_car_without_a_free_joint(tmp_path):
-    """__init__ parses the car's free joint once. A car without one fails
-    there with a clear error, not later in reset()."""
-    xml = re.sub(r"<freejoint\s*/>", "", assets.car_xml(NEORACER)).replace(
-        'file="meshes/', f'file="{os.path.join(assets.ASSET_DIR, "meshes")}/'
-    )
-    car = tmp_path / "no_freejoint.xml"
-    car.write_text(xml)
-    with pytest.raises(ValueError, match="free joint"):
-        NeoRacerEnv(NeoRacerEnvConfig(car_path=str(car)))
 
 
 def test_action_space_is_valid_box(env):
@@ -167,9 +152,7 @@ def test_without_a_speed_loop_full_speed_gives_max_speed_of_the_throttle():
     the RACECAR Neo V2's motor holds the speed that its throttle map gives."""
     for scale in (0.1, 0.5, 1.0):
         with case(scale):
-            config = NeoRacerEnvConfig(
-                car_path=assets.V2_CAR, car=params(RACECAR_NEO_V2), max_speed=scale
-            )
+            config = NeoRacerEnvConfig(car=RACECAR_NEO_V2, max_speed=scale)
             env = NeoRacerEnv(config)
             env.reset(seed=0)
             env.step(np.array([1.0, 0.0], dtype=np.float32))
@@ -179,11 +162,28 @@ def test_without_a_speed_loop_full_speed_gives_max_speed_of_the_throttle():
             assert ctrl == pytest.approx(a * scale + b + c)
 
 
+def test_a_car_of_another_spec_is_the_one_that_drives():
+    """config.car is the car of the model and of its speed loop alike: a
+    NeoRacer with half the battery's voltage has a motor of half the limit."""
+    battery = NEORACER.battery
+    half = replace(battery.voltage, value=battery.voltage.value / 2)
+    car = replace(NEORACER, battery=replace(battery, voltage=half))
+    limits = []
+    for spec in (NEORACER, car):
+        env = NeoRacerEnv(NeoRacerEnvConfig(car=spec))
+        env.reset(seed=0)
+        assert env.loop is not None
+        assert env.loop.params == racecar.params(spec).drive
+        limits.append(env.model.bind_scalar(env.scene.car.drive).ctrlrange[1])
+        env.close()
+    assert limits[1] == pytest.approx(limits[0] / 2)
+
+
 def test_the_car_holds_the_speed_that_the_action_asks_for():
     """action[0] asks the NeoRacer's speed loop for that share of max_speed
     times the loop's max speed. Straight ahead from the start of
     loop_corridor, the car's speed is within 0.1 m/s of it after 1.5 s."""
-    loop = NeoRacerEnvConfig().car.drive
+    loop = racecar.params(NeoRacerEnvConfig().car).drive
     assert isinstance(loop, SpeedLoopParams)
     for speed, max_speed in ((1.0, 0.1), (0.5, 0.2), (0.4, 0.5)):
         with case((speed, max_speed)):

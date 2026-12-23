@@ -27,7 +27,7 @@ Action space -- Box([-1,-1],[1,1]), float32:
     the action and scales the steer by the steer servo's limit
     (scene.actuator_limits). The car's computer commands a speed (its
     spec's Command.drive). On the NeoRacer, action[0] asks the firmware's
-    speed loop (config.car.drive, neoracer_mujoco.speed_loop) for that
+    speed loop (start_loop, neoracer_mujoco.speed_loop) for that
     share of config.max_speed times the loop's max speed, as racecar_core's
     set_speed_angle asks the car, and the loop sets the throttle at the
     firmware's ticks. The RACECAR Neo V2's model holds its own speed (its
@@ -112,7 +112,6 @@ from neoracer_mujoco import (
     speed_loop,
 )
 from neoracer_mujoco.physics import NOMINAL_RANGES, Physics, PhysicsRanges
-from neoracer_mujoco.racecar import CarParams
 from neoracer_mujoco.sampling import Key
 from neoracer_mujoco.scene import Car, Scene, actuator_limits
 from neoracer_mujoco.sim import SpawnRange
@@ -128,9 +127,10 @@ from neoracer_mujoco.track_generation import (
     settings_for_difficulty,
     to_spec,
 )
-from neoracer_spec import neoracer
+from neoracer_spec.cars import CarSpec
 from neoracer_spec.derive import SpeedLoopParams
 from neoracer_spec.derive_v2 import ThrottleParams
+from neoracer_spec.neoracer import NEORACER
 
 from .task import (
     CarObservation,
@@ -156,9 +156,6 @@ WALL_BOXES = 192
 """The wall boxes of a generated track: more than the 161 that any of 240
 tracks needed, so that every track of a pool has the same sizes, as a batch
 with one track per row needs."""
-
-NEORACER = racecar.params(neoracer.NEORACER)
-"""The NeoRacer's settings beside its model, from its spec."""
 
 _ACTION_LOW = np.array([-1.0, -1.0], dtype=np.float32)
 _ACTION_HIGH = np.array([1.0, 1.0], dtype=np.float32)
@@ -211,7 +208,8 @@ class NeoRacerEnvConfig:
     """The car, its tracks, the control rate, and the task: what a policy
     sees, when its episode ends and what it earns (task.py)."""
 
-    car_path: str = assets.DEFAULT_CAR
+    car: CarSpec = NEORACER
+    """The car: its model and the speed loop that drives it are its spec's."""
     tracks: Tracks = LoopCorridor()
     control_hz: float = 30.0
     max_speed: float = 1.0
@@ -219,10 +217,6 @@ class NeoRacerEnvConfig:
     (0, 1], as racecar_core's set_max_speed sets it. The NeoRacer's full speed
     is its speed loop's max speed, more than its motor reaches on the battery
     (about 3.5 m/s), so there action[0] = 1 holds full throttle."""
-    car: CarParams = NEORACER
-    """The settings of the car of car_path beside its model, from its spec:
-    the NeoRacer's. Its speed loop runs beside the model; a car whose model
-    holds its own speed has none, as the RACECAR Neo V2's does."""
     max_episode_steps: int = 1800
     """60 s at 30 Hz."""
     spawn: SpawnRange = SpawnRange()
@@ -288,7 +282,7 @@ def arenas_of(
     match config.tracks:
         case LoopCorridor() as loop:
             entries = [
-                assets.Entry(prefix, start.offset, start.heading, config.car_path)
+                assets.Entry(prefix, start.offset, start.heading, config.car)
                 for prefix, start in zip(prefixes, starts, strict=True)
             ]
             spec = mujoco.MjSpec.from_file(_TRACK)
@@ -311,7 +305,7 @@ def arenas_of(
                             xy, turn = pose_along(track, *start.offset)
                             heading = turn + start.heading
                             entries.append(
-                                assets.Entry(prefix, xy, heading, config.car_path)
+                                assets.Entry(prefix, xy, heading, config.car)
                             )
                         spec = to_spec(track, walls)
                         scene = assets.compose_cars(spec, entries, visuals)
@@ -351,11 +345,8 @@ def lap_angle(
 def loop_scene(config: NeoRacerEnvConfig, visuals: bool) -> Scene:
     """The car of config on loop_corridor.xml, at the track's start. Without
     visuals, the car's meshes are left out: the physics and the sensors are
-    the same, and the model is smaller and faster (assets.compose). Raise
-    ValueError if the car has no free joint or misses an actuator or sensor."""
-    return assets.compose(
-        mujoco.MjSpec.from_file(_TRACK), config.car_path, visuals=visuals
-    )
+    the same, and the model is smaller and faster (assets.compose)."""
+    return assets.compose(mujoco.MjSpec.from_file(_TRACK), config.car, visuals=visuals)
 
 
 def start_loop(
@@ -364,7 +355,7 @@ def start_loop(
     """The speed loops of cars of config at rest, asked for no speed, their
     drivetrains at angle (rad), an array. None if the car's model holds a
     speed itself, as the RACECAR Neo V2's does."""
-    match config.car.drive:
+    match racecar.params(config.car).drive:
         case SpeedLoopParams() as params:
             state = speed_loop.start(params, angle)
             return SpeedLoop(params, state, np.zeros_like(angle))

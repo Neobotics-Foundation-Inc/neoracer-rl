@@ -49,12 +49,13 @@ from typing import Any, assert_never
 import mujoco
 import numpy as np
 import numpy.typing as npt
-from neoracer_mujoco import batch, contract, physics, sim, speed_loop
+from neoracer_mujoco import batch, contract, sim, speed_loop
 from neoracer_mujoco.control import PDState, track_centering, wall_following
 
 from .neoracer_env import (
     NeoRacerEnvConfig,
     arenas_of,
+    episode_start,
     lap_angle,
     progress_window_len,
     substeps_per_action,
@@ -343,23 +344,23 @@ class NeoRacerRace:
     def _spawns(
         self, rng: np.random.Generator
     ) -> tuple[Any, Observations, Cars, Ints, Cars, Plan]:
-        """A new spawn, track and physics for each race, drawn from rng in
-        the order of NeoRacerEnv.reset, car after car: the backend state, the
+        """A new spawn, track and physics for each race, by an episode_start
+        of its own from rng, as NeoRacerEnv.reset: the backend state, the
         first observation, the lap_angle, the track index, the drivetrain's
         angle and the plan."""
         model, cars, env = self.scene.model, self.scene.cars, self.config.env
         tracks = np.zeros(self.nrace, np.int64)
         datas, scenes, rows = [], [], []
         for i in range(self.nrace):
-            if len(self._arenas) > 1:  # one track takes no random draw
-                tracks[i] = rng.integers(len(self._arenas))
-            scene = self._arenas[tracks[i]].scene
+            start = episode_start(env, len(self._arenas), len(cars), rng)
+            tracks[i] = start.track
+            scene = self._arenas[start.track].scene
             data = copy.copy(self._settled[tracks[i]])
-            for car in scene.cars:
-                sim.perturb_spawn(scene.model, data, car, rng, env.spawn)
+            for car, key in zip(scene.cars, start.spawns, strict=True):
+                sim.perturb_spawn(scene.model, data, car, key, env.spawn)
             datas.append(data)
             scenes.append(scene)
-            rows.append(tuple(physics.sample(env.physics, rng) for _ in scene.cars))
+            rows.append(start.physics)
         # Every track has the same sizes, so the sensor layout of one fits all.
         sensordata = np.stack([d.sensordata for d in datas])
         angle = self._lap_angles(tracks, sensordata)

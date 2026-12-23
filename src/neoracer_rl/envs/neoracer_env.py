@@ -108,11 +108,13 @@ from neoracer_mujoco import (
     contract,
     physics,
     racecar,
+    sampling,
     sim,
     speed_loop,
 )
-from neoracer_mujoco.physics import NOMINAL_RANGES, PhysicsRanges
+from neoracer_mujoco.physics import NOMINAL_RANGES, Physics, PhysicsRanges
 from neoracer_mujoco.racecar import CarParams
+from neoracer_mujoco.sampling import Key
 from neoracer_mujoco.scene import Car, Scene
 from neoracer_mujoco.sim import SpawnRange
 from neoracer_mujoco.track_generation import (
@@ -375,6 +377,36 @@ def angle_around_center(
     return np.arctan2(pos[..., 1], pos[..., 0])
 
 
+@dataclass(frozen=True)
+class EpisodeStart:
+    """What is random at the start of an episode of NeoRacerEnv, or of a race
+    of a batch."""
+
+    track: int
+    """The index of its track in arenas_of(config)."""
+    spawns: tuple[Key, ...]
+    """The key of each car's sim.perturb_spawn."""
+    physics: tuple[Physics[float], ...]
+    """The physics of each car."""
+
+
+def episode_start(
+    config: NeoRacerEnvConfig, ntrack: int, ncar: int, rng: np.random.Generator
+) -> EpisodeStart:
+    """The start of an episode of ncar cars on one of ntrack tracks. It takes
+    one draw from rng, the seed of the episode's key, whatever config is, and
+    the track, the spawns and the physics each draw from a child of that key,
+    so changing one of them in config leaves the others as they were."""
+    key = Key(int(rng.integers(2**63)))
+    track, spawns, cars = key.child(0), key.child(1), key.child(2)
+    each = sampling.product([physics.distribution(config.physics)] * ncar)
+    return EpisodeStart(
+        track=int(track.rng().integers(ntrack)),
+        spawns=tuple(spawns.child(i) for i in range(ncar)),
+        physics=each.sample(cars),
+    )
+
+
 class NeoRacerEnv(gym.Env):
     """Gymnasium environment driving a car around the tracks of
     config.tracks.
@@ -498,17 +530,17 @@ class NeoRacerEnv(gym.Env):
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         super().reset(seed=seed, options=options)
 
-        if len(self._arenas) > 1:  # one track takes no random draw
-            self._arena = self._arenas[int(self.np_random.integers(len(self._arenas)))]
+        start = episode_start(self.config, len(self._arenas), 1, self.np_random)
+        self._arena = self._arenas[start.track]
         if self._arena.scene is not self.scene:
             self.scene, self._car = self._arena.scene, self._arena.scene.car
             self.model = copy.deepcopy(self.scene.model)
         nominal = self.scene.model
         sim.settle(nominal, self.data)
         sim.perturb_spawn(
-            nominal, self.data, self._car, self.np_random, self.config.spawn
+            nominal, self.data, self._car, start.spawns[0], self.config.spawn
         )
-        self.physics = physics.sample(self.config.physics, self.np_random)
+        (self.physics,) = start.physics
         physics.apply_physics(self.model, self.scene, self.physics)
         params = self.config.car.speed_loop
         if params is not None:

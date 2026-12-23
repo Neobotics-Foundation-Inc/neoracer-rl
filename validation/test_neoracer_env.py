@@ -20,7 +20,7 @@ from cases import case
 from gymnasium import spaces
 from gymnasium.utils.env_checker import check_env
 from neoracer_mujoco import assets, contract, sim
-from neoracer_mujoco.physics import NOMINAL_RANGES
+from neoracer_mujoco.physics import NOMINAL, NOMINAL_RANGES
 from neoracer_mujoco.racecar import params
 from neoracer_mujoco.sim import SpawnRange
 from neoracer_mujoco.track_generation import (
@@ -40,7 +40,13 @@ from neoracer_rl.envs import (
     NeoRacerEnvConfig,
     Start,
 )
-from neoracer_rl.envs.neoracer_env import arenas, arenas_of, lap_angle, loop_scene
+from neoracer_rl.envs.neoracer_env import (
+    arenas,
+    arenas_of,
+    episode_start,
+    lap_angle,
+    loop_scene,
+)
 
 LAP = 2.0 * np.pi
 """One full lap of progress (rad)."""
@@ -488,3 +494,25 @@ def test_a_pool_gives_episodes_on_several_tracks():
 def test_too_few_seeds_for_a_pool_is_an_error():
     with pytest.raises(ValueError, match="pool"):
         GeneratedTracks(count=0)
+
+
+def test_an_episode_draws_its_track_spawns_and_physics_apart():
+    """An episode takes one draw from the generator, and its track, spawns
+    and physics each draw from a key of their own: so with random physics it
+    keeps the track and the spawns that it has without."""
+    nominal = NeoRacerEnvConfig()
+    friction = replace(NOMINAL_RANGES, wheel_friction=Uniform(0.3, 1.2))
+    random = NeoRacerEnvConfig(physics=friction)
+    rngs = [np.random.default_rng(5) for _ in range(2)]
+    tracks = set()
+    for _ in range(20):
+        a, b = (
+            episode_start(config, 3, 2, rng)
+            for config, rng in zip((nominal, random), rngs, strict=True)
+        )
+        assert (a.track, a.spawns) == (b.track, b.spawns)
+        assert a.physics == (NOMINAL, NOMINAL)
+        assert len({NOMINAL, *b.physics}) == 3
+        assert len(set(a.spawns)) == 2
+        tracks.add(a.track)
+    assert tracks == {0, 1, 2}

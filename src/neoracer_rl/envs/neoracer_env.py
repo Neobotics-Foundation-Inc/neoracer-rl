@@ -25,9 +25,9 @@ Action space -- Box([-1,-1],[1,1]), float32:
     racecar_core uses + angle = right, so this env does not use
     racecar_core_adapter.MujocoDrive, which negates the steer. step() clamps
     the action and scales the steer by the steer servo's limit
-    (contract.actuator_limits). The car's computer commands a speed (its
+    (scene.actuator_limits). The car's computer commands a speed (its
     spec's Command.drive). On the NeoRacer, action[0] asks the firmware's
-    speed loop (config.car.speed_loop, neoracer_mujoco.speed_loop) for that
+    speed loop (config.car.drive, neoracer_mujoco.speed_loop) for that
     share of config.max_speed times the loop's max speed, as racecar_core's
     set_speed_angle asks the car, and the loop sets the throttle at the
     firmware's ticks. The RACECAR Neo V2's model holds its own speed (its
@@ -51,7 +51,7 @@ unbounded Box of its size.
     [18]    steer_cmd_pos  rad, virtual steering input
     [19]    estimated_speed  m/s, from motor_encoder_rad_s: the mean of the
             4 wheel speeds, like the one drive motor of the real car, at the
-            car's wheel radius (contract.wheel_radius). It is not the true
+            car's wheel radius (scene.wheel_radius). It is not the true
             speed imu_linvel.
 
 Control rate: 30 Hz, the target LiDAR scan rate of the real hardware.
@@ -93,7 +93,7 @@ Termination (terminated=True) vs. truncation (truncated=True):
 import copy
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, TypedDict, assert_never
 
 import gymnasium as gym
@@ -105,16 +105,18 @@ from gymnasium import spaces
 from neoracer_mujoco import (
     assets,
     batch,
-    contract,
     physics,
     racecar,
+    sampling,
     sim,
     speed_loop,
 )
-from neoracer_mujoco.physics import NOMINAL_RANGES, PhysicsRanges
+from neoracer_mujoco.physics import NOMINAL_RANGES, Physics, PhysicsRanges
 from neoracer_mujoco.racecar import CarParams
-from neoracer_mujoco.scene import Car, Scene
+from neoracer_mujoco.sampling import Key
+from neoracer_mujoco.scene import Car, Scene, actuator_limits
 from neoracer_mujoco.sim import SpawnRange
+from neoracer_mujoco.speed_loop import SpeedLoop
 from neoracer_mujoco.track_generation import (
     Difficulty,
     NoValidTrack,
@@ -127,6 +129,8 @@ from neoracer_mujoco.track_generation import (
     to_spec,
 )
 from neoracer_spec import neoracer
+from neoracer_spec.derive import SpeedLoopParams
+from neoracer_spec.derive_v2 import ThrottleParams
 
 from .task import (
     CarObservation,
@@ -354,6 +358,22 @@ def loop_scene(config: NeoRacerEnvConfig, visuals: bool) -> Scene:
     )
 
 
+def start_loop(
+    config: NeoRacerEnvConfig, angle: npt.NDArray[np.float64]
+) -> SpeedLoop | None:
+    """The speed loops of cars of config at rest, asked for no speed, their
+    drivetrains at angle (rad), an array. None if the car's model holds a
+    speed itself, as the RACECAR Neo V2's does."""
+    match config.car.drive:
+        case SpeedLoopParams() as params:
+            state = speed_loop.start(params, angle)
+            return SpeedLoop(params, state, np.zeros_like(angle))
+        case ThrottleParams():
+            return None
+        case other:
+            assert_never(other)
+
+
 def substeps_per_action(config: NeoRacerEnvConfig, model: mujoco.MjModel) -> int:
     """The physics steps in one env step: the closest whole number to one
     control period."""
@@ -373,6 +393,36 @@ def angle_around_center(
     center of the loop, shape (...,)."""
     pos = batch.read(model, sensordata, car.truth.pos)
     return np.arctan2(pos[..., 1], pos[..., 0])
+
+
+@dataclass(frozen=True)
+class EpisodeStart:
+    """What is random at the start of an episode of NeoRacerEnv, or of a race
+    of a batch."""
+
+    track: int
+    """The index of its track in arenas_of(config)."""
+    spawns: tuple[Key, ...]
+    """The key of each car's sim.perturb_spawn."""
+    physics: tuple[Physics[float], ...]
+    """The physics of each car."""
+
+
+def episode_start(
+    config: NeoRacerEnvConfig, ntrack: int, ncar: int, rng: np.random.Generator
+) -> EpisodeStart:
+    """The start of an episode of ncar cars on one of ntrack tracks. It takes
+    one draw from rng, the seed of the episode's key, whatever config is, and
+    the track, the spawns and the physics each draw from a child of that key,
+    so changing one of them in config leaves the others as they were."""
+    key = Key(int(rng.integers(2**63)))
+    track, spawns, cars = key.child(0), key.child(1), key.child(2)
+    each = sampling.product([physics.distribution(config.physics)] * ncar)
+    return EpisodeStart(
+        track=int(track.rng().integers(ntrack)),
+        spawns=tuple(spawns.child(i) for i in range(ncar)),
+        physics=each.sample(cars),
+    )
 
 
 class NeoRacerEnv(gym.Env):
@@ -420,10 +470,10 @@ class NeoRacerEnv(gym.Env):
         """The true control period, a whole number of physics steps. It can
         differ slightly from 1/control_hz."""
 
-        self._limits = contract.actuator_limits(self.model, self._car)
-        self.loop: speed_loop.SpeedLoopState | None = None
-        """The car's speed loop (config.car.speed_loop) in the episode, a
-        batch of one row. reset() starts it over."""
+        self._limits = actuator_limits(self.model, self._car)
+        self.loop: SpeedLoop | None = None
+        """The car's speed loop (start_loop) in the episode, a batch of one
+        row. reset() starts it over."""
 
         self.action_space = spaces.Box(
             low=_ACTION_LOW, high=_ACTION_HIGH, dtype=np.float32
@@ -464,18 +514,16 @@ class NeoRacerEnv(gym.Env):
         Return whether a car geom touched a wall."""
         model, car, n = self.model, self._car, self._substeps_per_action
         one, steers = batch.DataBatch(model), np.array([steer])
-        params, loop = self.config.car.speed_loop, self.loop
-        if params is None or loop is None:
+        if self.loop is None:
             throttle = np.array([speed * self.config.max_speed])
             ctrl = batch.command(model, car, throttle, steers)
             _, sensordata = one.step(self.data, ctrl, n)
         else:
-            commanded = np.asarray(
-                speed_loop.target(params, np.array([speed]), self.config.max_speed)
+            target = speed_loop.target(
+                self.loop.params, np.array([speed]), self.config.max_speed
             )
-            _, sensordata, self.loop = batch.drive(
-                one, model, car, params, self.data, loop, commanded, steers, n
-            )
+            loop = replace(self.loop, target=target)
+            _, sensordata, self.loop = batch.drive(one, car, self.data, loop, steers, n)
         return bool((batch.read(model, sensordata, car.truth.wall_contact) > 0).any())
 
     def _observe(self, step: Step) -> npt.NDArray[np.float32]:
@@ -498,21 +546,19 @@ class NeoRacerEnv(gym.Env):
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         super().reset(seed=seed, options=options)
 
-        if len(self._arenas) > 1:  # one track takes no random draw
-            self._arena = self._arenas[int(self.np_random.integers(len(self._arenas)))]
+        start = episode_start(self.config, len(self._arenas), 1, self.np_random)
+        self._arena = self._arenas[start.track]
         if self._arena.scene is not self.scene:
             self.scene, self._car = self._arena.scene, self._arena.scene.car
             self.model = copy.deepcopy(self.scene.model)
         nominal = self.scene.model
         sim.settle(nominal, self.data)
         sim.perturb_spawn(
-            nominal, self.data, self._car, self.np_random, self.config.spawn
+            nominal, self.data, self._car, start.spawns[0], self.config.spawn
         )
-        self.physics = physics.sample(self.config.physics, self.np_random)
+        (self.physics,) = start.physics
         physics.apply_physics(self.model, self.scene, self.physics)
-        params = self.config.car.speed_loop
-        if params is not None:
-            self.loop = speed_loop.start(params, np.array([self._drive_angle()]))
+        self.loop = start_loop(self.config, np.array([self._drive_angle()]))
 
         self._progress = start_rows(np.array([self._lap_angle()]), self._window_len)
         step = first_step(

@@ -20,7 +20,7 @@ from cases import case
 from gymnasium import spaces
 from gymnasium.utils.env_checker import check_env
 from neoracer_mujoco import assets, contract, sim
-from neoracer_mujoco.physics import NOMINAL_RANGES
+from neoracer_mujoco.physics import NOMINAL, NOMINAL_RANGES
 from neoracer_mujoco.racecar import params
 from neoracer_mujoco.sim import SpawnRange
 from neoracer_mujoco.track_generation import (
@@ -30,8 +30,11 @@ from neoracer_mujoco.track_generation import (
     shortest_loop_distance,
 )
 from neoracer_mujoco.track_generation.mjcf import to_start_frame
+from neoracer_spec import names
+from neoracer_spec.derive import SpeedLoopParams
 from neoracer_spec.distribution import Uniform
 from neoracer_spec.neoracer import NEORACER
+from neoracer_spec.racecar_neo_v2 import RACECAR_NEO_V2
 
 from neoracer_rl.envs import (
     GeneratedTracks,
@@ -40,7 +43,13 @@ from neoracer_rl.envs import (
     NeoRacerEnvConfig,
     Start,
 )
-from neoracer_rl.envs.neoracer_env import arenas, arenas_of, lap_angle, loop_scene
+from neoracer_rl.envs.neoracer_env import (
+    arenas,
+    arenas_of,
+    episode_start,
+    lap_angle,
+    loop_scene,
+)
 
 LAP = 2.0 * np.pi
 """One full lap of progress (rad)."""
@@ -155,26 +164,27 @@ def test_out_of_range_actions_are_clamped_not_rejected():
 
 def test_without_a_speed_loop_full_speed_gives_max_speed_of_the_throttle():
     """On a car without a speed loop, action[0] = 1 is the throttle max_speed:
-    on the NeoRacer's motor, that share of its voltage limit, the battery's."""
+    the RACECAR Neo V2's motor holds the speed that its throttle map gives."""
     for scale in (0.1, 0.5, 1.0):
         with case(scale):
-            car = replace(params(NEORACER), speed_loop=None)
-            config = NeoRacerEnvConfig(max_speed=scale, car=car)
+            config = NeoRacerEnvConfig(
+                car_path=assets.V2_CAR, car=params(RACECAR_NEO_V2), max_speed=scale
+            )
             env = NeoRacerEnv(config)
             env.reset(seed=0)
             env.step(np.array([1.0, 0.0], dtype=np.float32))
-            limit = env.model.bind_scalar(env.scene.car.drive).ctrlrange[1]  # V
-            ctrl = env.data.bind_scalar(env.scene.car.drive).ctrl[0]
+            a, b, c = contract.throttle_map(env.model, env.scene.car.drive)
+            ctrl = env.data.bind_scalar(env.scene.car.drive).ctrl[0]  # m/s
             env.close()
-            assert ctrl == pytest.approx(scale * limit)
+            assert ctrl == pytest.approx(a * scale + b + c)
 
 
 def test_the_car_holds_the_speed_that_the_action_asks_for():
     """action[0] asks the NeoRacer's speed loop for that share of max_speed
     times the loop's max speed. Straight ahead from the start of
     loop_corridor, the car's speed is within 0.1 m/s of it after 1.5 s."""
-    loop = NeoRacerEnvConfig().car.speed_loop
-    assert loop is not None
+    loop = NeoRacerEnvConfig().car.drive
+    assert isinstance(loop, SpeedLoopParams)
     for speed, max_speed in ((1.0, 0.1), (0.5, 0.2), (0.4, 0.5)):
         with case((speed, max_speed)):
             env = NeoRacerEnv(NeoRacerEnvConfig(max_speed=max_speed))
@@ -466,7 +476,7 @@ def test_a_one_car_arena_on_the_loop_is_the_scene_that_compose_makes():
     config = NeoRacerEnvConfig()
     (arena,) = arenas_of(config, [Start()], False)
     composed = loop_scene(config, False)
-    assert arena.scene.car.body.name == assets.CAR_PREFIX + contract.CAR_BODY
+    assert arena.scene.car.body.name == assets.CAR_PREFIX + names.CAR_BODY
     assert arena.scene.model.names == composed.model.names
 
 
@@ -488,3 +498,25 @@ def test_a_pool_gives_episodes_on_several_tracks():
 def test_too_few_seeds_for_a_pool_is_an_error():
     with pytest.raises(ValueError, match="pool"):
         GeneratedTracks(count=0)
+
+
+def test_an_episode_draws_its_track_spawns_and_physics_apart():
+    """An episode takes one draw from the generator, and its track, spawns
+    and physics each draw from a key of their own: so with random physics it
+    keeps the track and the spawns that it has without."""
+    nominal = NeoRacerEnvConfig()
+    friction = replace(NOMINAL_RANGES, wheel_friction=Uniform(0.3, 1.2))
+    random = NeoRacerEnvConfig(physics=friction)
+    rngs = [np.random.default_rng(5) for _ in range(2)]
+    tracks = set()
+    for _ in range(20):
+        a, b = (
+            episode_start(config, 3, 2, rng)
+            for config, rng in zip((nominal, random), rngs, strict=True)
+        )
+        assert (a.track, a.spawns) == (b.track, b.spawns)
+        assert a.physics == (NOMINAL, NOMINAL)
+        assert len({NOMINAL, *b.physics}) == 3
+        assert len(set(a.spawns)) == 2
+        tracks.add(a.track)
+    assert tracks == {0, 1, 2}

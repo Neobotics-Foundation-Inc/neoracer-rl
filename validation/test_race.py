@@ -312,10 +312,13 @@ def test_a_car_turned_by_pi_drives_back_around_the_lap():
     no heading goes forward."""
     turned = Racer(start=Start((0.0, 0.275), heading=np.pi))
     racers = (Racer(start=Start((0.0, -0.275))), turned)
-    tracks, spawn = GeneratedTracks(count=2), SpawnRange(lateral=0.02, yaw=0.1)
+    # Nobody steers: a start on a straight, faced exactly, keeps the cars off
+    # the walls for 16 steps.
+    tracks = GeneratedTracks(count=1, first_seed=20)
+    spawn = SpawnRange(lateral=0.0, yaw=0.0)
     env_config = NeoRacerEnvConfig(tracks=tracks, spawn=spawn, observe=_progress)
     config = RaceConfig(env_config, racers)
-    env, state = _race(4, config)
+    env, state = _race(1, config)
     for _ in range(12):
         state, out = env.step(state, np.tile(FULL, (env.nbatch, 1)))
         assert not out.done.any()

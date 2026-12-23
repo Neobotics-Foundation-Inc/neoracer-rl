@@ -179,10 +179,9 @@ def test_a_row_that_starts_over_switches_track_physics_and_progress_together():
     obs, _ = env.reset(seed=seed)
     np.testing.assert_array_equal(state.obs[0], obs)
     assert env.loop is not None and state.loop is not None
-    ticks = replace(
-        env.loop.measure, span=state.loop.measure.span, due=state.loop.measure.due
-    )
-    env.loop = replace(env.loop, measure=ticks)
+    batch_ticks = state.loop.state.measure
+    ticks = replace(env.loop.state.measure, span=batch_ticks.span, due=batch_ticks.due)
+    env.loop = replace(env.loop, state=replace(env.loop.state, measure=ticks))
     rng = np.random.default_rng(2)
     for _ in range(30):
         row = rng.uniform((0.0, -1.0), (0.5, 1.0)).astype(np.float32)

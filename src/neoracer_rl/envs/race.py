@@ -46,6 +46,7 @@ import numpy as np
 import numpy.typing as npt
 from neoracer_mujoco.control.track_centering import TrackCenteringConfig
 from neoracer_mujoco.control.wall_following import WallFollowingConfig
+from neoracer_spec.derive import SpeedLoopParams
 
 from .neoracer_env import NeoRacerEnvConfig, Start
 from .task import Step
@@ -120,7 +121,7 @@ class RaceConfig:
         if not any(isinstance(d, Learner) for d in drivers):
             raise ValueError("a race needs a Learner")
         controlled = any(isinstance(d, TrackCentering | WallFollowing) for d in drivers)
-        if controlled and self.env.car.speed_loop is None:
+        if controlled and not isinstance(self.env.car.drive, SpeedLoopParams):
             raise ValueError(
                 "a controller asks for a speed, and the car has no speed loop to hold it"
             )

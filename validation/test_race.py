@@ -13,8 +13,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from cases import case
-from neoracer_mujoco import assets, batch, sensors
-from neoracer_mujoco.racecar import params
+from neoracer_mujoco import batch, sensors
 from neoracer_mujoco.sim import SpawnRange
 from neoracer_spec.racecar_neo_v2 import RACECAR_NEO_V2
 
@@ -242,10 +241,7 @@ def test_a_race_refuses_ends_that_differ_from_car_to_car():
 def test_a_race_needs_a_learner_and_a_controller_needs_a_speed_loop():
     """A race of no Learner, and a controller on a car whose model holds its
     own speed, raise ValueError."""
-    v2 = NeoRacerEnvConfig(
-        car_path=assets.V2_CAR,
-        car=params(RACECAR_NEO_V2),
-    )
+    v2 = NeoRacerEnvConfig(car=RACECAR_NEO_V2)
     with pytest.raises(ValueError, match="needs a Learner"):
         RaceConfig(cars=(Racer(TrackCentering()),))
     with pytest.raises(ValueError, match="no speed loop"):

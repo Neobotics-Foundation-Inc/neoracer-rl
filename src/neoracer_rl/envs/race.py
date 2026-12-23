@@ -9,10 +9,10 @@ neoracer_batch.NeoRacerRace steps a batch of races:
     state = env.reset(rng)
     state, out = env.step(state, actions)  # (env.nbatch, env.action_dim)
 
-Every car is a car of config.env.car_path, attached behind a prefix of its
-own (assets.compose_cars) and started at its Racer's Start, on a track where
-no spawn can put it against a wall (neoracer_env.arenas_of). The cars meet
-only in the physics: each car's LiDAR sees the others, and they collide.
+Every car is a config.env.car, attached behind a prefix of its own
+(assets.compose_cars) and started at its Racer's Start, on a track where no
+spawn can put it against a wall (neoracer_env.arenas_of). The cars meet only
+in the physics: each car's LiDAR sees the others, and they collide.
 
 A Learner is a car of the policy in training. The env takes its action, as
 NeoRacerEnv takes one, and calls config.env's observe, terminate and reward
@@ -44,6 +44,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import numpy.typing as npt
+from neoracer_mujoco import racecar
 from neoracer_mujoco.control.track_centering import TrackCenteringConfig
 from neoracer_mujoco.control.wall_following import WallFollowingConfig
 from neoracer_spec.derive import SpeedLoopParams
@@ -121,7 +122,8 @@ class RaceConfig:
         if not any(isinstance(d, Learner) for d in drivers):
             raise ValueError("a race needs a Learner")
         controlled = any(isinstance(d, TrackCentering | WallFollowing) for d in drivers)
-        if controlled and not isinstance(self.env.car.drive, SpeedLoopParams):
+        drive = racecar.params(self.env.car).drive
+        if controlled and not isinstance(drive, SpeedLoopParams):
             raise ValueError(
                 "a controller asks for a speed, and the car has no speed loop to hold it"
             )

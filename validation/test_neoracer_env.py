@@ -30,8 +30,11 @@ from neoracer_mujoco.track_generation import (
     shortest_loop_distance,
 )
 from neoracer_mujoco.track_generation.mjcf import to_start_frame
+from neoracer_spec import names
+from neoracer_spec.derive import SpeedLoopParams
 from neoracer_spec.distribution import Uniform
 from neoracer_spec.neoracer import NEORACER
+from neoracer_spec.racecar_neo_v2 import RACECAR_NEO_V2
 
 from neoracer_rl.envs import (
     GeneratedTracks,
@@ -161,26 +164,27 @@ def test_out_of_range_actions_are_clamped_not_rejected():
 
 def test_without_a_speed_loop_full_speed_gives_max_speed_of_the_throttle():
     """On a car without a speed loop, action[0] = 1 is the throttle max_speed:
-    on the NeoRacer's motor, that share of its voltage limit, the battery's."""
+    the RACECAR Neo V2's motor holds the speed that its throttle map gives."""
     for scale in (0.1, 0.5, 1.0):
         with case(scale):
-            car = replace(params(NEORACER), speed_loop=None)
-            config = NeoRacerEnvConfig(max_speed=scale, car=car)
+            config = NeoRacerEnvConfig(
+                car_path=assets.V2_CAR, car=params(RACECAR_NEO_V2), max_speed=scale
+            )
             env = NeoRacerEnv(config)
             env.reset(seed=0)
             env.step(np.array([1.0, 0.0], dtype=np.float32))
-            limit = env.model.bind_scalar(env.scene.car.drive).ctrlrange[1]  # V
-            ctrl = env.data.bind_scalar(env.scene.car.drive).ctrl[0]
+            a, b, c = contract.throttle_map(env.model, env.scene.car.drive)
+            ctrl = env.data.bind_scalar(env.scene.car.drive).ctrl[0]  # m/s
             env.close()
-            assert ctrl == pytest.approx(scale * limit)
+            assert ctrl == pytest.approx(a * scale + b + c)
 
 
 def test_the_car_holds_the_speed_that_the_action_asks_for():
     """action[0] asks the NeoRacer's speed loop for that share of max_speed
     times the loop's max speed. Straight ahead from the start of
     loop_corridor, the car's speed is within 0.1 m/s of it after 1.5 s."""
-    loop = NeoRacerEnvConfig().car.speed_loop
-    assert loop is not None
+    loop = NeoRacerEnvConfig().car.drive
+    assert isinstance(loop, SpeedLoopParams)
     for speed, max_speed in ((1.0, 0.1), (0.5, 0.2), (0.4, 0.5)):
         with case((speed, max_speed)):
             env = NeoRacerEnv(NeoRacerEnvConfig(max_speed=max_speed))
@@ -472,7 +476,7 @@ def test_a_one_car_arena_on_the_loop_is_the_scene_that_compose_makes():
     config = NeoRacerEnvConfig()
     (arena,) = arenas_of(config, [Start()], False)
     composed = loop_scene(config, False)
-    assert arena.scene.car.body.name == assets.CAR_PREFIX + contract.CAR_BODY
+    assert arena.scene.car.body.name == assets.CAR_PREFIX + names.CAR_BODY
     assert arena.scene.model.names == composed.model.names
 
 

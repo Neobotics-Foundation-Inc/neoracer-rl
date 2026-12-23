@@ -29,8 +29,8 @@ import mujoco
 import numpy as np
 import numpy.typing as npt
 from gymnasium import spaces
-from neoracer_mujoco import batch, contract, sensors
-from neoracer_mujoco.scene import Car
+from neoracer_mujoco import batch, sensors
+from neoracer_mujoco.scene import Car, wheel_radius
 from neoracer_mujoco.track_generation import shortest_loop_distance
 
 type Rows = npt.NDArray[np.float64]
@@ -192,7 +192,7 @@ def encoder_speed(step: Step) -> Rows:
     s = step.car.sensors
     wheels = (s.fl_wheel_vel, s.fr_wheel_vel, s.rl_wheel_vel, s.rr_wheel_vel)
     w0, w1, w2, w3 = (step.read(w)[..., 0] for w in wheels)
-    return (w0 + w1 + w2 + w3) / 4 * contract.wheel_radius(step.model, step.car)
+    return (w0 + w1 + w2 + w3) / 4 * wheel_radius(step.model, step.car)
 
 
 OBS_DIM = 20

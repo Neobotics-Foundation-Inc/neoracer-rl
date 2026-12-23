@@ -49,8 +49,10 @@ from typing import Any, assert_never
 import mujoco
 import numpy as np
 import numpy.typing as npt
-from neoracer_mujoco import batch, contract, sim, speed_loop
+from neoracer_mujoco import batch, sim, speed_loop
 from neoracer_mujoco.control import PDState, track_centering, wall_following
+from neoracer_mujoco.scene import actuator_limits
+from neoracer_mujoco.speed_loop import SpeedLoop
 
 from .neoracer_env import (
     NeoRacerEnvConfig,
@@ -58,6 +60,7 @@ from .neoracer_env import (
     episode_start,
     lap_angle,
     progress_window_len,
+    start_loop,
     substeps_per_action,
 )
 from .race import (
@@ -149,7 +152,7 @@ class BatchState:
     """The index of each race's track, in the env's pool."""
     progress: tuple[ProgressRows, ...]
     """Each car's progress, in the order of the race's cars."""
-    loop: speed_loop.SpeedLoopState | None
+    loop: SpeedLoop | None
     """Every car's speed loop, of shape (nrace, ncars), if the car has one."""
     plan: Plan
 
@@ -226,7 +229,7 @@ class NeoRacerRace:
         self._dt = self._nstep * float(model.opt.timestep)
         """The control period of a controller: a whole number of physics
         steps."""
-        self._max_steer = contract.actuator_limits(model, self.scene.car).steer_rad
+        self._max_steer = actuator_limits(model, self.scene.car).steer_rad
         self._window_len = progress_window_len(env)
         self._settled = [sim.settle(arena.scene.model) for arena in self._arenas]
         """The cars at rest on the ground of each track, before the offsets."""
@@ -401,7 +404,6 @@ class NeoRacerRace:
         """Every race at the start of an episode, from a spawn, a track and a
         physics drawn from rng."""
         spawn, obs, angle, track, drive, plan = self._spawns(rng)
-        params = self.config.env.car.speed_loop
         return BatchState(
             sim=spawn,
             spawn=spawn,
@@ -413,7 +415,7 @@ class NeoRacerRace:
             obs=obs,
             track=track,
             progress=tuple(start_rows(a, self._window_len) for a in columns(angle)),
-            loop=None if params is None else speed_loop.start(params, drive),
+            loop=start_loop(self.config.env, drive),
             plan=plan,
         )
 
@@ -429,24 +431,17 @@ class NeoRacerRace:
         actions[:, self._learners] = action.reshape(self.nrace, len(self._learners), 2)
         speed = actions[..., 0].astype(np.float64)
         steer = actions[..., 1].astype(np.float64) * self._max_steer
-        params, loop = env.car.speed_loop, state.loop
-        if params is None or loop is None:
+        loop = state.loop
+        if loop is None:
             ctrl = batch.command_cars(model, cars, speed * env.max_speed, steer)
             sim_state, sensordata = self._sim.step(state.sim, ctrl, self._nstep)
         else:
-            commanded = np.asarray(speed_loop.target(params, speed, env.max_speed))
+            commanded = np.asarray(speed_loop.target(loop.params, speed, env.max_speed))
             commanded[:, self._controlled] = state.plan.target[:, self._controlled]
             steer[:, self._controlled] = state.plan.steer[:, self._controlled]
-            sim_state, sensordata, loop = batch.drive_cars(
-                self._sim,
-                model,
-                cars,
-                params,
-                state.sim,
-                loop,
-                commanded,
-                steer,
-                self._nstep,
+            loop = replace(loop, target=commanded)
+            sim_state, sensordata, loop = batch.drive(
+                self._sim, cars, state.sim, loop, steer, self._nstep
             )
         last = np.asarray(sensordata[:, -1])
         walls = np.stack(
@@ -485,7 +480,8 @@ class NeoRacerRace:
         if done.any():
             sim_state = self._sim.reset(sim_state, done, state.spawn)
             if loop is not None:
-                loop = speed_loop.restart(loop, done, state.spawn_drive)
+                rest = speed_loop.restart(loop.state, done, state.spawn_drive)
+                loop = replace(loop, state=rest)
             plan = restart_plan(plan, done, state.spawn_plan)
         return replace(
             state,
